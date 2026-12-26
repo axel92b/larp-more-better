@@ -19,7 +19,7 @@ use larp_loader::{LoadedImage, SlotError};
 
 use super::{
     Exported, HookOffsets, ICON_CLASS, LIVE_PLATFORM, LOOK_MARKERS, LOOK_PROBE, Refusal, Style,
-    font::Fonts, icon_class, icon_number, with_alternates,
+    font::Fonts, icon_class, icon_number, live_keys, with_alternates,
 };
 
 /// The size of the buffer a string's text is read into: text of 511 bytes
@@ -491,6 +491,7 @@ fn combined(
     base: Option<Style>,
     base_movie: &'static [u8],
     looks: &[(Option<Style>, &[u8])],
+    keycaps: &OnceCell<Vec<gfx::DrawnSprite>>,
 ) -> &'static [u8] {
     let made_before = |kept: &Kept| {
         kept.combined
@@ -507,7 +508,15 @@ fn combined(
             return base_movie;
         }
     }
-    let (movie, exported) = match with_alternates(base_movie, looks) {
+    let faces = keycaps.get_or_init(|| {
+        if looks.iter().any(|(look, _)| *look == Some(Style::KeyCaps)) {
+            let fonts = Fonts::open();
+            live_keys::faces(&|ch| fonts.glyph(ch))
+        } else {
+            Vec::new()
+        }
+    });
+    let (movie, exported) = match with_alternates(base_movie, looks, faces) {
         Ok(made) => made,
         Err(_) => {
             warn_once(Warning::NoAlternates);
@@ -577,9 +586,10 @@ fn copies(original: &[u8], styles: &[Style], live: bool) -> Vec<(Option<Style>, 
     }
     let mut looks = vec![(None, own_movie(original))];
     looks.extend(redrawn);
+    let keycaps = OnceCell::new();
     looks
         .iter()
-        .map(|&(base, base_movie)| (base, combined(original, base, base_movie, &looks)))
+        .map(|&(base, base_movie)| (base, combined(original, base, base_movie, &looks, &keycaps)))
         .collect()
 }
 
@@ -697,6 +707,9 @@ fn redirected(name: &[u8]) -> Option<&'static [u8]> {
     if name == LOOK_PROBE {
         return Some(LOOK_MARKERS[look_index(pick())]);
     }
+    if name.starts_with(live_keys::PROBE) {
+        return live_keys::resolve(name, &super::current_keys());
+    }
     name.strip_prefix(ICON_CLASS)?;
     let number = icon_number(name).filter(|&number| number < u64::BITS)?;
     let exported = EXPORTED.iter().fold(0, |all, look| all | look.load(Ordering::Relaxed));
@@ -730,6 +743,11 @@ unsafe extern "system" fn class_lookup(vm: usize, domain: usize, out: *mut u32, 
         unsafe { original(vm, domain, out, alternate.as_ptr(), alternate.len() as u32) };
         if unsafe { holds_object(out) } {
             return;
+        }
+        if asked.is_some_and(|name| name.starts_with(live_keys::PROBE)) {
+            // No glyph for this key in the host font: use the original pad icon.
+            let stock = LOOK_MARKERS[0];
+            return unsafe { original(vm, domain, out, stock.as_ptr(), stock.len() as u32) };
         }
     }
     unsafe { original(vm, domain, out, name, len) }
@@ -1066,6 +1084,56 @@ mod tests {
             assert!(!holds_object(value(0, OUR_CLASS).as_ptr()));
             assert!(!holds_object(value(VALUE_OBJECT | 0x20, 0).as_ptr()));
         }
+    }
+
+    #[test]
+    fn live_keyboard_look_changes_keys_without_replacing_the_loaded_movie() {
+        use larp_core::pad::PadControl;
+        use larp_formats::gfx::{Change, Movie};
+
+        // The binding table is process-wide, just like the installed hook.
+        const CHILD: &str = "LARP_TEST_LIVE_KEYCAP";
+        if std::env::var_os(CHILD).is_none() {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap(), "--nocapture"])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed;"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+
+        let icons = title_like();
+        let styles = [Style::KeyCaps, Style::PlayStation, Style::Steam];
+        let pages = copies(&icons, &styles, true);
+        let movie = pages.iter().find(|(s, _)| *s == Some(Style::KeyCaps)).unwrap().1;
+        let parsed = Movie::parse(movie).unwrap();
+        let classes = parsed.classes().unwrap();
+        let sprites = parsed.sprites().unwrap();
+        let probe = format!("larp_bind.Key_{}", PadControl::LeftStick as usize);
+        assert!(movie.windows(probe.len()).any(|s| s == probe.as_bytes()));
+        let lookup = || redirected(probe.as_bytes()).unwrap();
+        for vk in [0x11, b'G', 0x05] {
+            super::super::use_bound_keys(vec![(PadControl::LeftStick, vec![vk])]);
+            let face = lookup();
+            assert_eq!(face, format!("larp_keys.K{vk}").as_bytes());
+            let &(id, _) = classes.iter().find(|&&(_, class)| class == face).unwrap();
+            let sprite = sprites.iter().find(|s| s.id == id).unwrap();
+            assert_eq!(sprite.placements.len(), 2);
+            for placement in &sprite.placements {
+                let Change::Place(shape) = placement.change else { panic!("missing keycap layer") };
+                assert_eq!(parsed.shape_counts().get(&shape), Some(&1));
+            }
+        }
+        super::super::use_bound_keys(Vec::new());
+        assert_eq!(lookup(), LOOK_MARKERS[0]);
+        let again = copies(&icons, &styles, true);
+        assert!(again.iter().any(|(_, copy)| std::ptr::eq(*copy, movie)));
     }
 
     #[test]

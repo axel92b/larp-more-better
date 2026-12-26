@@ -10,7 +10,7 @@
 //! of it is kept here.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::OnceLock;
+use std::sync::{LazyLock, OnceLock, RwLock};
 
 use larp_core::pad::{
     PadControl, VK_BACK, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_RETURN, VK_RIGHT, VK_TAB, VK_UP,
@@ -25,6 +25,7 @@ use larp_formats::gfx::{
 mod font;
 #[cfg(windows)]
 pub mod hook;
+mod live_keys;
 mod playstation;
 mod steam;
 
@@ -207,6 +208,13 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         VK_DOWN => "\u{2193}",
         0x2D => "Ins",
         0x2E => "Del",
+        0x60..=0x69 => ["N0", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N8", "N9"]
+            [usize::from(virtual_key - 0x60)],
+        0x6A => "N*",
+        0x6B => "N+",
+        0x6D => "N-",
+        0x6E => "N.",
+        0x6F => "N/",
         0x70 => "F1",
         0x71 => "F2",
         0x72 => "F3",
@@ -219,6 +227,17 @@ fn key_label(virtual_key: u8) -> Option<&'static str> {
         0x79 => "F10",
         0x7A => "F11",
         0x7B => "F12",
+        0xBA => ";",
+        0xBB => "=",
+        0xBC => ",",
+        0xBD => "-",
+        0xBE => ".",
+        0xBF => "/",
+        0xC0 => "`",
+        0xDB => "[",
+        0xDC => "\\",
+        0xDD => "]",
+        0xDE => "'",
         b'0'..=b'9' => {
             let at = usize::from(virtual_key - b'0');
             DIGITS.get(at..=at)?
@@ -244,40 +263,36 @@ pub fn use_printed_letters(printed: [u8; 26]) -> bool {
     PRINTED.set(printed).is_ok()
 }
 
-/// The keys F1's MOUSE AND KEYBOARD binds to each control (`bindings.ini`),
-/// when it is on: the prompts show those in place of the stand-in pad's.
-static BOUND_KEYS: OnceLock<Vec<(PadControl, Vec<u8>)>> = OnceLock::new();
+type KeyTable = [u8; PadControl::ALL.len()];
 
-/// Has the prompts show `keys` (each control's keys, first choice first)
-/// instead of the stand-in pad's. Called before the hook is placed; `false`
-/// when keys were given already. A control that none of its keys can name
-/// (bound to the mouse wheel, or not at all: the right stick is the mouse)
-/// keeps its gamepad picture.
+static BOUND_KEYS: LazyLock<RwLock<KeyTable>> =
+    LazyLock::new(|| RwLock::new(std::array::from_fn(|i| fallback_key(PadControl::ALL[i]))));
+
+fn key_table(keys: &[(PadControl, Vec<u8>)]) -> KeyTable {
+    let mut table = [0; PadControl::ALL.len()];
+    for (control, choices) in keys {
+        let slot = &mut table[*control as usize];
+        if *slot == 0 {
+            *slot = choices.iter().copied().find(|&vk| key_label(vk).is_some()).unwrap_or(0);
+        }
+    }
+    table
+}
+
+/// Publish the current seat's preferred keys together. Unbound controls keep
+/// their pad pictures. Returns whether any displayed key changed.
 pub fn use_bound_keys(keys: Vec<(PadControl, Vec<u8>)>) -> bool {
-    BOUND_KEYS.set(keys).is_ok()
+    let next = key_table(&keys);
+    let mut current = BOUND_KEYS.write().unwrap_or_else(|e| e.into_inner());
+    std::mem::replace(&mut *current, next) != next
 }
 
-fn input_labels(controls: &[PadControl]) -> Option<Vec<&'static str>> {
-    labels_for(BOUND_KEYS.get().map(Vec::as_slice), controls)
+fn current_keys() -> KeyTable {
+    *BOUND_KEYS.read().unwrap_or_else(|e| e.into_inner())
 }
 
-/// [`input_labels`] with the bound keys given: with them, a control shows
-/// the first of its keys that has a label; without, the stand-in pad's key.
-fn labels_for(
-    bound: Option<&[(PadControl, Vec<u8>)]>,
-    controls: &[PadControl],
-) -> Option<Vec<&'static str>> {
-    controls
-        .iter()
-        .map(|&control| match bound {
-            Some(bound) => bound
-                .iter()
-                .filter(|(bound_to, _)| *bound_to == control)
-                .flat_map(|(_, keys)| keys)
-                .find_map(|&key| key_label(key)),
-            None => key_label(fallback_key(control)),
-        })
-        .collect()
+fn labels_for(table: &KeyTable, controls: &[PadControl]) -> Option<Vec<&'static str>> {
+    controls.iter().map(|&control| key_label(table[control as usize])).collect()
 }
 
 /// The key cap: a rounded square, clockwise.
@@ -512,6 +527,8 @@ pub(crate) fn key_caps(
     glyph: &dyn Fn(char) -> Option<Glyph>,
 ) -> Result<Vec<u8>, Refusal> {
     let Icons { movie, icons } = read_icons(movie)?;
+    let table = current_keys();
+    let input_labels = |controls: &[PadControl]| labels_for(&table, controls);
     // The font is asked for each character once.
     let mut asked = HashSet::new();
     let mut glyphs: HashMap<char, Glyph> = HashMap::new();
@@ -589,7 +606,7 @@ pub(crate) struct Exported {
     pub(crate) numbers: u64,
 }
 
-fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; LOOKS.len()])]) -> Option<()> {
+fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; LOOKS.len()])], dynamic_keys: bool) -> Option<()> {
     let object = abc.ancestry(&SPRITE_ASSET_ANCESTRY[..1]);
     let sprite = abc.ancestry(&SPRITE_ASSET_ANCESTRY[..6]);
     let markers: Vec<u32> = LOOK_MARKERS
@@ -666,22 +683,32 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; LOOKS.len()])]) -> Opt
     for &marker in &markers[1..] {
         code = code.getlocal(2).getlex(marker).strictequals().logical_not().bitand();
     }
-    code = code.convert_b().setproperty(visible).returnvoid();
+    code = code.convert_b().setproperty(visible);
+    let refresh = abc.qname(b"", b"larpRefreshKeys");
+    if dynamic_keys {
+        let update = Code::new().getlocal(0).getproperty(slots[1]).callpropvoid(refresh, 0);
+        code = code.getlocal(2).getlex(markers[1]).strictequals().if_true(update)?;
+    }
     let on_frame = Body {
         parameters: 1,
         max_stack: 6,
         locals: 3,
-        code,
+        code: code.returnvoid(),
     };
     abc.class(base, &sprite, constructor, &slots, vec![(frame, on_frame)])?;
 
-    let mut live_ancestry = sprite;
+    let mut live_ancestry = sprite.clone();
     live_ancestry.push(base);
     for (number, classes) in numbers {
         let name = abc.class_name(&icon_class(LIVE_PLATFORM, *number))?;
         let mut code = Code::new().getlocal(0).pushscope().getlocal(0);
-        for class in classes {
-            let class = abc.class_name(class)?;
+        for (look, class) in classes.iter().enumerate() {
+            let class = if dynamic_keys && look == 1 {
+                let stock = abc.class_name(&classes[0])?;
+                live_keys::icon(abc, &sprite, *number, stock, refresh)?
+            } else {
+                abc.class_name(class)?
+            };
             code = code.getlex(class);
         }
         code = code.constructsuper(LOOKS.len() as u32).returnvoid();
@@ -703,6 +730,7 @@ fn live_classes(abc: &mut Abc, numbers: &[(u32, [Vec<u8>; LOOKS.len()])]) -> Opt
 pub(crate) fn with_alternates(
     base: &[u8],
     looks: &[(Option<Style>, &[u8])],
+    keycaps: &[gfx::DrawnSprite],
 ) -> Result<(Vec<u8>, Vec<Exported>), Refusal> {
     let movie = Movie::parse(base).ok_or(Refusal::NotIconMovie)?;
     let read: Vec<(Option<Style>, Icons)> = looks
@@ -739,6 +767,9 @@ pub(crate) fn with_alternates(
     for copy in &copies {
         abc.sprite_asset(&copy.class).ok_or(Refusal::Unreadable)?;
     }
+    for cap in keycaps {
+        abc.sprite_asset(&cap.class).ok_or(Refusal::Unreadable)?;
+    }
     let any = exported.iter().fold(0, |all, look| all | look.numbers);
     let live: Vec<(u32, [Vec<u8>; LOOKS.len()])> = (0..u64::BITS)
         .filter(|number| any & (1 << number) != 0)
@@ -756,9 +787,9 @@ pub(crate) fn with_alternates(
             (number, LOOKS.map(class))
         })
         .collect();
-    live_classes(&mut abc, &live).ok_or(Refusal::Unreadable)?;
+    live_classes(&mut abc, &live, !keycaps.is_empty()).ok_or(Refusal::Unreadable)?;
     let abc = abc.do_abc().ok_or(Refusal::Unreadable)?;
-    let combined = movie.with_sprite_copies(&copies, &abc).ok_or(Refusal::Unreadable)?;
+    let combined = movie.with_sprites(&copies, keycaps, &abc).ok_or(Refusal::Unreadable)?;
     Ok((combined, exported))
 }
 
@@ -909,14 +940,14 @@ mod tests {
         DEFINE_SHAPE_3, PLACE_OBJECT_3, SHOW_FRAME, icon_movie, known_icons, mask, parts, picture,
         place, tag,
     };
-    use super::{Glyph, ICONS, Refusal, controls, icon_number, input_labels, key_caps, key_label, label};
+    use super::{Glyph, ICONS, Refusal, controls, current_keys, icon_number, key_caps, key_label, key_table, label, labels_for};
 
     #[test]
     fn look_prompts_match_the_stock_controls() {
         use PadControl as C;
         let move_right_stick = [C::RightStickUp, C::RightStickLeft];
-        assert_eq!(input_labels(&move_right_stick), Some(vec!["I", "J"]));
-        assert_eq!(input_labels(&[C::RightStick]), Some(vec!["H"]));
+        assert_eq!(labels_for(&current_keys(), &move_right_stick), Some(vec!["I", "J"]));
+        assert_eq!(labels_for(&current_keys(), &[C::RightStick]), Some(vec!["H"]));
     }
 
     /// A square half an em wide on the baseline, clockwise with y up.
@@ -1268,20 +1299,19 @@ mod tests {
 
     #[test]
     fn bound_keys_name_each_control_by_its_first_key_with_a_label() {
-        use super::labels_for;
-        let bound = vec![
+        let bound = key_table(&[
             (PadControl::A, vec![0x0E, 0x10, 0x0D]),
             (PadControl::RightTrigger, vec![0x01]),
             (PadControl::X, vec![0x20]),
             (PadControl::Y, vec![b'5']),
-        ];
-        assert_eq!(labels_for(Some(&bound), &[PadControl::A]), Some(vec!["Shift"]));
-        assert_eq!(labels_for(Some(&bound), &[PadControl::RightTrigger]), Some(vec!["LMB"]));
-        assert_eq!(labels_for(Some(&bound), &[PadControl::X, PadControl::Y]), Some(vec!["Space", "5"]));
+        ]);
+        assert_eq!(labels_for(&bound, &[PadControl::A]), Some(vec!["Shift"]));
+        assert_eq!(labels_for(&bound, &[PadControl::RightTrigger]), Some(vec!["LMB"]));
+        assert_eq!(labels_for(&bound, &[PadControl::X, PadControl::Y]), Some(vec!["Space", "5"]));
         // Not bound (the right stick is the mouse): the gamepad picture stays.
-        assert_eq!(labels_for(Some(&bound), &[PadControl::RightStickUp]), None);
+        assert_eq!(labels_for(&bound, &[PadControl::RightStickUp]), None);
         // Without bindings, the stand-in pad's keys.
-        assert_eq!(labels_for(None, &[PadControl::A]), Some(vec!["\u{21B5}"]));
+        assert_eq!(labels_for(&current_keys(), &[PadControl::A]), Some(vec!["\u{21B5}"]));
     }
 
     fn line(x: i32, y: i32) -> Edge {
@@ -1372,7 +1402,7 @@ mod tests {
         let keys = Style::KeyCaps.redraw(&own, &square).unwrap();
         let looks: [(Option<Style>, &[u8]); 2] = [(None, &own), (Some(Style::KeyCaps), &keys)];
 
-        let (combined, exported) = with_alternates(&keys, &looks).unwrap();
+        let (combined, exported) = with_alternates(&keys, &looks, &super::live_keys::faces(&square)).unwrap();
 
         let movie = Movie::parse(&combined).expect("a whole movie, its length in its header");
         let classes = movie.classes().unwrap();

@@ -90,6 +90,22 @@ impl Code {
         self.op(0xA8)
     }
     #[must_use]
+    pub fn divide(self) -> Self {
+        self.op(0xA3)
+    }
+    /// Consume the condition and skip `body` on false. AVM2 branch offsets
+    /// are signed 24-bit displacements from the end of the instruction.
+    pub fn if_true(mut self, body: Self) -> Option<Self> {
+        let len = u32::try_from(body.0.len()).ok()?;
+        if len > 0x7F_FFFF {
+            return None;
+        }
+        self.0.push(0x12); // iffalse
+        self.0.extend_from_slice(&len.to_le_bytes()[..3]);
+        self.0.extend(body.0);
+        Some(self)
+    }
+    #[must_use]
     pub fn convert_b(self) -> Self {
         self.op(0x76)
     }
@@ -425,6 +441,18 @@ mod tests {
         let code = &body[script + 5..];
         assert!(code.iter().filter(|&&op| op == 0x30).count() >= 8);
         assert!(at(&[0x1D; 7]).is_some());
+    }
+
+    #[test]
+    fn conditional_code_branches_past_the_whole_body_on_false() {
+        let mut body = Code::new();
+        for _ in 0..130 {
+            body = body.pushbyte(1).setlocal(1);
+        }
+        let code = Code::new().pushfalse().if_true(body).unwrap().returnvoid().0;
+        let offset = u32::from_le_bytes([code[2], code[3], code[4], 0]) as usize;
+        assert_eq!(code[1], 0x12);
+        assert_eq!(&code[5 + offset..], &[0x47]);
     }
 
     #[test]

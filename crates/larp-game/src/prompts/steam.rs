@@ -94,6 +94,7 @@ mod tests {
         let (live, exported) = crate::prompts::with_alternates(
             &original,
             &[(None, &original), (Some(Style::Steam), &steam)],
+            &[],
         )
         .unwrap();
         assert!(

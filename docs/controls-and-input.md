@@ -4,7 +4,7 @@
 
 ## 1. Mouse & Keyboard (`LARP_CONTROLS=auto|mnk|pad`)
 
-Auto mode accepts keyboard, mouse and controller input together by default (`mixed_input = on` in `options.ini`). Customize keyboard bindings in `bindings.ini`.
+Auto mode accepts keyboard, mouse and controller input together by default. With the native launcher, use **F10 → Controls** or edit `[controls]` and `[controls.bindings]` in `lmb.toml`.
 
 ### Capturing & Releasing the Mouse
 
@@ -17,7 +17,7 @@ Auto mode accepts keyboard, mouse and controller input together by default (`mix
 | Action | Default Key / Mouse Button | Xbox Equivalent |
 |---|---|---|
 | **Move / Steer** | `W` `A` `S` `D` | Left Stick |
-| **Camera Look / Aim** | **Mouse Movement** *(or `I` `J` `K` `L`)* | Right Stick |
+| **Camera Look / Aim** | **Mouse Movement** *(or unassigned `I` `J` `K` `L` keys)* | Right Stick |
 | **Shoot / Accelerate (Gas)** | **Left Mouse Button** *(or `X`)* | Right Trigger (`RT`) |
 | **Aim / Brake / Reverse** | **Right Mouse Button** *(or `Z`)* | Left Trigger (`LT`) |
 | **Sprint** | `Left Shift` | `A` |
@@ -49,10 +49,10 @@ Auto mode accepts keyboard, mouse and controller input together by default (`mix
 `F10` → Picture → **Export settings** writes every `F10` setting to `larp-settings-export.ini` beside `settings.ini` and shows it in Explorer; **Import settings** (same tab; `F10` → Display → Menu in the new look) reads such a file chosen in the Windows file dialog and applies it through the menu's own save. The file has `[larp-settings]` (`format`, `version = 1`), `[settings]` (the `settings.ini` options), `[menu]` (the menu's own options and start options) and `[controls]` (profile, mouse options, keyboard driving and, for a Custom profile, every binding). Unknown keys are ignored; invalid values are skipped, and the result line says how many were applied, skipped and ignored and whether some wait for the next start. Never exported or imported: folders and paths (`pipeline_cache_dir`, anything `*_dir` / path / DLL / device-like), and the memory budgets (`stream_budget`, `card_budget`), which depend on the machine. An option fixed by an environment variable or the command line is skipped.
 
 ### Optional Vehicle Controls (off by default)
-- **Keyboard driving** (`keyboard_driving = 1` in `bindings.ini`, or `LARP_KEYBOARD_DRIVING=1`): in the driver's seat (not aircraft), `W` / `S` are gas / brake, `Shift` / `Ctrl` lean, and the right / left mouse buttons are `LB` / `RB`. The handbrake key (`Space`) also presses its on-foot button (`X`) when you press it while an on-screen prompt asks for that button.
+- **Keyboard driving** (`keyboard_driving = true` under `[controls]`): in the driver's seat (not aircraft), `W` / `S` are gas / brake, `Shift` / `Ctrl` lean, and `LMB` fires (`RB`) unless assigned to another control. Classic and Vodka keep `Ctrl` as `B` as well as lean back so you can close the in-car phone. The handbrake key (`Space`) also presses its on-foot button (`X` on Modern) when a prompt asks for it.
 - **No vehicle camera auto-center** (`vehicle_auto_center = 0`, or `LARP_VEHICLE_AUTO_CENTER=0`): in a vehicle the camera stays where you left it.
 
-- **Horn / radio / headlights** (`horn = G`, `radio_wheel = Q`, `headlights = H` in `bindings.ini`; unbound by default): while driving with `keyboard_driving` on, hold to sound the horn (`LS`), send D-pad Left (radio on foot, indicator / vehicle menu at the wheel), or toggle headlights (`B`). The key's on-foot action is replaced at the wheel.
+- **Horn / radio / headlights**: with Keyboard Driving on, `G` sounds the horn (`LS`). Modern only uses `G` if free; an explicit `horn = "none"` stays unbound. Classic and Vodka also bind `Q` to the radio / vehicle menu (D-pad Left) and `H` to headlights (`B`). On-foot bindings return when you leave the driver's seat.
 
 - **Pilot-seat flight keys** (`flight_throttle_up/down`, `flight_yaw_left/right`, `flight_pitch_down/up`, `flight_roll_left/right`, `flight_fire`, `flight_gear`; unbound by default, the **Classic PC** profile binds the keys below): in the pilot's seat of a plane or helicopter the keys send the pad inputs of the game's aircraft scheme: throttle / climb `RT`, brake / descend `LT`, yaw left / right `X` / `B`, pitch and roll on the left stick, fire `RB`, landing gear `L3`. Classic PC profile defaults (the keys of upstream PRs #482 / #794 plus the numpad as alternates): `W` or `Num8` nose down, `S` or `Num5` nose up, `A` or `Num4` roll left, `D` or `Num6` roll right, `Q` or `Num7` yaw left, `E` or `Num9` yaw right, `Num+` / `Num-` throttle up / down (`LMB` / `RMB` are `RT` / `LT` as always), `Space` or `Num0` fire, `G` landing gear. NumLock must be on for the numpad keys. A key bound to flying does only that while flying; `LMB` / `RMB` stay `RT` / `LT`. `flight_mouse = 1` (or `LARP_FLIGHT_MOUSE=1`, off by default) flies pitch / roll with the mouse instead of turning the camera. Not yet verified in game: the aircraft pad mapping follows the scheme described in upstream PRs #482 and #794.
 
@@ -65,11 +65,15 @@ Mouse movement normally feeds the right stick as a *speed* (it springs back to t
 
 ### Customizing keybinds and sensitivity
 
-Edit the bundled `bindings.ini` beside `options.ini` or change the controls in F10. Set `LARP_BINDINGS_INI` in `env.ini` to use another bindings file. Existing `controls.ini` files are also supported.
+Changing a binding in F10 selects Custom. A mouse button assigned to movement or a trigger no longer also sends its default action. For example, `shoot_key = "Mouse4"` under `[controls.bindings]` replaces `LMB` on foot and also works as a trigger while driving.
+
+Older installs without unified config use `bindings.ini` and `controls.ini`. Set `LARP_BINDINGS_INI` in `env.ini` to use another bindings file on those installs.
 
 ### Live button icons
 
 With `LARP_PROMPTS=auto`, the icons switch live between keyboard key caps, Xbox buttons and PlayStation symbols as you change input device (#66). Choose a fixed icon style in **F10 → Controls** or set `LARP_PROMPTS=keys`, `xbox` or `playstation` in `env.ini`.
+
+Keyboard icons follow the active bindings, including driving and pilot controls. A control without a displayable key keeps its gamepad icon.
 
 ---
 
