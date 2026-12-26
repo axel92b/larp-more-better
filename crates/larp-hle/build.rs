@@ -384,13 +384,19 @@ fn archive(objects: &[PathBuf], lib: &Path) {
     assert!(status.success(), "libopus: {archiver} failed");
 }
 
-fn build_opus(compiler: Compiler, out_dir: &Path) {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
+fn opus_source_dir() -> PathBuf {
+    // canonicalize() adds a Windows verbatim prefix that breaks clang-cl's
+    // forward-slash includes such as "x86/vq_sse.h".
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .ancestors()
+        .nth(2)
+        .expect("larp-hle must be under the workspace crates directory")
         .join("third-party")
-        .join("opus-1.5.2");
-    let root = root.canonicalize().unwrap_or(root);
+        .join("opus-1.5.2")
+}
+
+fn build_opus(compiler: Compiler, out_dir: &Path) {
+    let root = opus_source_dir();
     println!("cargo:rerun-if-changed={}", root.display());
     assert!(
         root.join("include").join("opus.h").exists(),
