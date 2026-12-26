@@ -162,6 +162,10 @@ fn compile_rc(out_dir: &Path, rc_path: &Path, res_path: &Path) -> Option<PathBuf
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-env-changed=LARP_RELEASE_REPOSITORY");
+    let repo = env::var("LARP_RELEASE_REPOSITORY")
+        .unwrap_or_else(|_| "larp-more-better/larp-more-better".into());
+    println!("cargo:rustc-env=LARP_RELEASE_REPOSITORY={repo}");
     // Nothing in the parked supervisor may eagerly import the GUI graphics stack.
     if env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         println!("cargo:rustc-link-arg=delayimp.lib");

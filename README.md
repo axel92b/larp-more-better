@@ -2,7 +2,7 @@
 
 General-purpose Windows x64 compatibility and translation runtime for Xbox Series (GDK) titles.
 
-[Download for Windows x64](https://github.com/larp-more-better/larp-more-better/releases/download/v0.9.0/LarpMoreBetter-0.9.0-Moonshot.zip) | [Release notes](https://git.gtahub.st/larp-more-better/larp-more-better/releases/tag/v0.9.0) | [GitHub mirror](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.0) | [GPL-3.0 corresponding source](https://git.gtahub.st/larp-more-better/larp-more-better/archive/v0.9.0.zip) | [Credits and build lineage](CREDITS.md)
+[Windows releases from this fork](https://github.com/axel92b/larp-more-better/releases) | [Original v0.9.0 ZIP](https://github.com/larp-more-better/larp-more-better/releases/download/v0.9.0/LarpMoreBetter-0.9.0-Moonshot.zip) | [Release notes](https://git.gtahub.st/larp-more-better/larp-more-better/releases/tag/v0.9.0) | [GitHub mirror](https://github.com/larp-more-better/larp-more-better/releases/tag/v0.9.0) | [GPL-3.0 corresponding source](https://git.gtahub.st/larp-more-better/larp-more-better/archive/v0.9.0.zip) | [Credits and build lineage](CREDITS.md)
 
 > **No proprietary title files or copyrighted game assets are included.** You must supply your own legally owned Xbox Series (GDK) title directory.
 
@@ -20,6 +20,14 @@ Settings unlock once the game files are ready.
 ## Source
 
 The root workspace contains the runtime and shader baker. The desktop launcher is in [launcher](launcher/). The converter, texture baker, HAL and setup tools are in [tools](tools/). Run `git submodule update --init --recursive` before building the texture baker.
+
+## Windows releases
+
+In **Actions > Windows release > Run workflow**, leave `tag` blank to build the selected revision without publishing. Download the `windows-x64` artifact for the ZIP and `SHA256SUMS.txt`.
+
+Pushing a tag such as `v0.9.1` publishes a GitHub Release. Tags such as `v0.9.1-rc.1` publish as prereleases. To retry publishing, enter the existing tag in **Run workflow**. The workflow uses GitHub's built-in token and does not overwrite an existing release.
+
+The [workflow](.github/workflows/release.yml) builds the launcher, x86-64-v3 and Zen 5 runtime DLLs, converter, and setup tools from source. It verifies the upstream v0.9.0 Moonshot ZIP and reuses its exact converter-required HAL, redistributable DLLs and notices. No game files are needed. The packaged launcher checks this repository for updates.
 
 ## Integrity and credits
 

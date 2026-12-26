@@ -20,13 +20,19 @@ use std::sync::{
 mod winhttp;
 
 /// Primary GitHub Releases API endpoint (all releases; drafts ignored).
-pub const DEFAULT_RELEASE_API: &str =
-    "https://api.github.com/repos/larp-more-better/larp-more-better/releases";
+pub const DEFAULT_RELEASE_API: &str = concat!(
+    "https://api.github.com/repos/",
+    env!("LARP_RELEASE_REPOSITORY"),
+    "/releases"
+);
 /// Optional release mirror for distributor builds.
 pub const DEFAULT_FALLBACK_RELEASE_API: Option<&str> = option_env!("LARP_FALLBACK_RELEASE_API");
 /// Default web releases page used for Release Notes fallback.
-pub const DEFAULT_RELEASES_PAGE: &str =
-    "https://github.com/larp-more-better/larp-more-better/releases";
+pub const DEFAULT_RELEASES_PAGE: &str = concat!(
+    "https://github.com/",
+    env!("LARP_RELEASE_REPOSITORY"),
+    "/releases"
+);
 
 pub const EXTERNAL_UPDATER_VAR: &str = "RECOMPLAUNCHER";
 const MAX_API_BYTES: usize = 4 << 20;
@@ -3308,14 +3314,6 @@ mod tests {
     }
 
     #[test]
-    fn default_endpoint_targets_github() {
-        assert_eq!(
-            DEFAULT_RELEASE_API,
-            "https://api.github.com/repos/larp-more-better/larp-more-better/releases"
-        );
-    }
-
-    #[test]
     fn semver_and_prerelease_ordering_matches_spec() {
         let ordered = [
             "v0.6.3",
@@ -4095,20 +4093,26 @@ mod tests {
             "tag_name": "v0.7.0-experimental.2",
             "draft": false,
             "prerelease": true,
-            "html_url": "https://github.com/larp-more-better/larp-more-better/releases/tag/v0.7.0-experimental.2",
             "body": "- Smoother frame pacing",
             "assets": [
                 {"name": "LarpMoreBetter-v0.7.0-experimental.2.zip", "browser_download_url": "https://example.test/exp2.zip"},
                 {"name": "SHA256SUMS.txt", "browser_download_url": "https://example.test/sums.txt"}
             ]
         }]"#;
+        let repo = env!("LARP_RELEASE_REPOSITORY");
+        let api = format!("https://api.github.com/repos/{repo}/releases");
         let client = MockHttp {
-            responses: Map::from([(DEFAULT_RELEASE_API.into(), Ok(payload.to_vec()))]),
+            responses: Map::from([(api, Ok(payload.to_vec()))]),
         };
-
         let auto_out = run_cli_check(root, None, &client)?;
         assert_eq!(auto_out.status, "update_available");
         assert_eq!(auto_out.channel, "auto");
+        assert_eq!(
+            auto_out.release_url,
+            Some(format!(
+                "https://github.com/{repo}/releases/tag/v0.7.0-experimental.2"
+            ))
+        );
         assert_eq!(
             auto_out.latest_tag.as_deref(),
             Some("v0.7.0-experimental.2")
